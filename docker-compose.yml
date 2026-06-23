@@ -1,0 +1,92 @@
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: jstore-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: jstore
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - jstore_network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:8-alpine
+    container_name: jstore-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - jstore_network
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.15
+    container_name: jstore-meili
+    environment:
+      MEILI_MASTER_KEY: change-me
+      MEILI_ENV: development
+    ports:
+      - "7700:7700"
+    volumes:
+      - meili_data:/meili_data
+    networks:
+      - jstore_network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:7700/health"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: jstore-app
+    environment:
+      APP_ENV: development
+      PORT: 8080
+      DATABASE_URL: postgres://postgres:postgres@postgres:5432/jstore?sslmode=disable
+      REDIS_URL: redis://redis:6379
+      MEILI_HOST: http://meilisearch:7700
+      MEILI_MASTER_KEY: change-me
+      SESSION_SECRET: dev-secret-change-in-production
+      CSRF_SECRET: dev-secret-change-in-production
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      meilisearch:
+        condition: service_healthy
+    networks:
+      - jstore_network
+    volumes:
+      - .:/app
+      - /app/tmp
+    command: ["/app/jstore"]
+
+volumes:
+  postgres_data:
+  redis_data:
+  meili_data:
+
+networks:
+  jstore_network:
+    driver: bridge
